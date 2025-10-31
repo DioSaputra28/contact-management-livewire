@@ -1,0 +1,64 @@
+services:
+  php:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    image: contact-management-livewire:1.0
+    container_name: contact-management-php
+    restart: unless-stopped
+    working_dir: /var/www/html
+    # Expose port 8000 untuk PHP built-in server (development only!)
+    ports:
+      - "8000:8000"
+    # Override CMD untuk pakai built-in server instead of PHP-FPM
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    # Mount source code sebagai volume agar perubahan code langsung ter-apply
+    # tanpa perlu rebuild image (penting untuk development)
+    volumes:
+      - ./:/var/www/html
+      # Mount storage agar logs & cache persistent (tidak hilang saat container restart)
+      - ./storage:/var/www/html/storage
+      # Mount bootstrap/cache untuk Laravel cache files
+      - ./bootstrap/cache:/var/www/html/bootstrap/cache
+    # Set .env.docker sebagai environment file
+    env_file:
+      - .env.docker
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    networks:
+      - laravel
+
+  pgsql:
+    image: postgres:14.19-alpine3.21
+    container_name: contact-management-pgsql
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: contact_management_db
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    # Expose port ke host agar bisa diakses tools seperti TablePlus, DBeaver, dll
+    ports:
+      - "5433:5432"
+    volumes:
+      # Named volume untuk data PostgreSQL agar data persistent
+      - pgdata:/var/lib/postgresql/data
+    # Health check untuk memastikan PostgreSQL siap menerima koneksi
+    # sebelum Laravel container start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d contact_management_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - laravel
+
+# Network untuk isolasi dan komunikasi antar container
+networks:
+  laravel:
+    driver: bridge
+
+# Named volumes untuk persistent data
+volumes:
+  pgdata:
+    driver: local

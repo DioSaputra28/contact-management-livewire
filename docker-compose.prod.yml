@@ -1,0 +1,80 @@
+# ============================================
+# Docker Compose untuk PRODUCTION
+# ============================================
+# File ini untuk deployment ke VPS dengan NGINX
+# Untuk development, pakai docker-compose.yml
+
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: contact-management-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Mount source code untuk serve static files
+      - ./public:/var/www/html/public
+      # Mount nginx config
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+      # SSL certificates (jika pakai Let's Encrypt)
+      # - /etc/letsencrypt:/etc/letsencrypt
+    depends_on:
+      - php
+    networks:
+      - laravel
+
+  php:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    image: contact-management-livewire:1.0
+    container_name: contact-management-php
+    restart: unless-stopped
+    working_dir: /var/www/html
+    # Expose PHP-FPM port internal saja (tidak ke host)
+    expose:
+      - "9000"
+    volumes:
+      - ./:/var/www/html
+      - ./storage:/var/www/html/storage
+      - ./bootstrap/cache:/var/www/html/bootstrap/cache
+    env_file:
+      - .env.docker
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    networks:
+      - laravel
+    # Production pakai PHP-FPM (default CMD di Dockerfile)
+    # TIDAK override command seperti di development
+
+  pgsql:
+    image: postgres:14.19-alpine3.21
+    container_name: contact-management-pgsql
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: contact_management_db
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    # Production: port hanya expose internal, tidak ke host
+    # Untuk keamanan, database tidak expose ke internet
+    expose:
+      - "5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d contact_management_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - laravel
+
+networks:
+  laravel:
+    driver: bridge
+
+volumes:
+  pgdata:
+    driver: local
